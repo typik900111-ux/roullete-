@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Рулетка</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0D1B1F">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root { color-scheme: light; padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px); }
+  body { margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+<meta name="claude:search" content="Рулетка-колесо для выбора случайного имени или варианта. Вписываешь имена, нажимаешь «Крутить», колесо останавливается на победителе. У всех участников равные шансы (при двух именах ровно 50 на 50). Тёмная и светлая тема, ведёт счёт побед. Похожа на колесо фортуны, жребий, wheel of names.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=Unbounded:wght@600&display=swap">
+<style>
+  /* Layout: one column, wheel first, result under it, names list last. Built for a phone held in one hand. */
+  :root {
+    --bg: #EEF3F2;
+    --surface: #FFFFFF;
+    --fg: #12262B;
+    --muted: #587077;
+    --line: #D5E0DE;
+    --accent: #0E7C86;
+    --accent-fg: #FFFFFF;
+    --ink: #14232B;
+    --display: 'Unbounded', system-ui, sans-serif;
+    --body: 'Manrope', system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0D1B1F;
+      --surface: #15292E;
+      --fg: #E7F1EF;
+      --muted: #8FA9AE;
+      --line: #25414A;
+      --accent: #4FD1C5;
+      --accent-fg: #0D1B1F;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0D1B1F;
+    --surface: #15292E;
+    --fg: #E7F1EF;
+    --muted: #8FA9AE;
+    --line: #25414A;
+    --accent: #4FD1C5;
+    --accent-fg: #0D1B1F;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.45 var(--body);
+    padding-block: 20px 40px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  main { max-width: 460px; margin: 0 auto; display: grid; gap: 20px; }
+  h1 { font: 600 1.4rem/1.2 var(--display); margin: 0; text-wrap: balance; }
+  .sub { margin: 6px 0 0; color: var(--muted); font-size: .95rem; }
+
+  .stage { position: relative; width: min(100%, 420px); aspect-ratio: 1; margin: 14px auto 0; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .pointer {
+    position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
+    width: 0; height: 0; z-index: 2;
+    border-left: 15px solid transparent; border-right: 15px solid transparent;
+    border-top: 30px solid var(--fg);
+  }
+  .hub {
+    position: absolute; left: 50%; top: 50%; z-index: 2;
+    width: 27%; aspect-ratio: 1; transform: translate(-50%, -50%);
+    border-radius: 50%; border: 5px solid var(--bg);
+    background: var(--accent); color: var(--accent-fg);
+    font: 600 .8rem/1 var(--display); letter-spacing: .02em; cursor: pointer;
+  }
+  .hub:active { transform: translate(-50%, -50%) scale(.96); }
+  .hub:disabled { opacity: .7; cursor: default; }
+
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  .result {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px; text-align: center; min-height: 6.2em;
+    display: grid; align-content: center; gap: 4px;
+  }
+  .result small { color: var(--muted); font-size: .9rem; }
+  .result strong { font: 600 1.6rem/1.2 var(--display); overflow-wrap: anywhere; }
+
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 14px; }
+  .panel h2 { font: 600 1rem/1.2 var(--display); margin: 0; }
+  .chance { color: var(--muted); font-size: .9rem; margin: 0; }
+  .rows { display: grid; gap: 10px; }
+  .row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; }
+  input[type="text"] {
+    width: 100%; min-width: 0; font: 600 1rem var(--body); color: var(--fg);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  }
+  .wins { font: 700 .85rem var(--body); color: var(--muted); min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line);
+    background: transparent; color: var(--fg); font-size: 1rem; cursor: pointer;
+  }
+  .icon-btn:disabled { opacity: .35; cursor: default; }
+  .add { display: flex; gap: 10px; }
+  .btn {
+    border: 0; border-radius: 10px; padding: 10px 16px; font: 700 .95rem var(--body);
+    background: var(--accent); color: var(--accent-fg); cursor: pointer; flex: none;
+  }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .link { background: none; border: 0; padding: 0; color: var(--muted); font: 600 .9rem var(--body); text-decoration: underline; cursor: pointer; justify-self: start; }
+  @media (prefers-reduced-motion: reduce) { .hub:active { transform: translate(-50%, -50%); } }
+</style>
+
+</head>
+<body>
+<main>
+  <header>
+    <h1>Честная рулетка</h1>
+    <p class="sub">Впиши имена, нажми на центр колеса. Шансы у всех равные.</p>
+  </header>
+
+  <div class="stage">
+    <div class="pointer" aria-hidden="true"></div>
+    <canvas id="wheel" role="img" aria-label="Колесо рулетки"></canvas>
+    <button class="hub" id="spin" type="button">КРУТИТЬ</button>
+  </div>
+
+  <div class="result" id="result" aria-live="polite">
+    <small>Результат</small>
+    <strong id="winner">Жми «Крутить»</strong>
+  </div>
+
+  <section class="panel">
+    <h2>Участники</h2>
+    <p class="chance" id="chance"></p>
+    <div class="rows" id="rows"></div>
+    <div class="add">
+      <input type="text" id="newName" placeholder="Новое имя" maxlength="24" aria-label="Новое имя">
+      <button class="btn" id="addBtn" type="button">Добавить</button>
+    </div>
+    <button class="link" id="resetScore" type="button">Сбросить счёт</button>
+  </section>
+</main>
+
+<script>
+(function () {
+  var TAU = Math.PI * 2;
+  var MAX = 8;
+  var COLORS = ['#FF7A59', '#4FD1C5', '#FFD166', '#B8A1FF', '#8BD17C', '#FF8FB1', '#6FA8FF', '#FFB35C'];
+  var KEY = 'roulette-v1';
+
+  var canvas = document.getElementById('wheel');
+  var ctx = canvas.getContext('2d');
+  var spinBtn = document.getElementById('spin');
+  var rowsEl = document.getElementById('rows');
+  var winnerEl = document.getElementById('winner');
+  var chanceEl = document.getElementById('chance');
+  var newName = document.getElementById('newName');
+  var addBtn = document.getElementById('addBtn');
+  var resetBtn = document.getElementById('resetScore');
+
+  var nextId = 1;
+  var entries = load() || [mk('Я'), mk('Брат')];
+  var rot = 0;
+  var spinning = false;
+
+  function mk(name, wins) { return { id: nextId++, name: name, wins: wins || 0 }; }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return null;
+      var data = JSON.parse(raw);
+      if (!Array.isArray(data) || data.length < 2) return null;
+      return data.slice(0, MAX).map(function (e) { return mk(String(e.name || ''), Number(e.wins) || 0); });
+    } catch (err) { return null; }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(entries.map(function (e) { return { name: e.name, wins: e.wins }; }))); } catch (err) {}
+  }
+
+  function mod(a, n) { return ((a % n) + n) % n; }
+
+  // Unbiased random integer in [0, n) using the browser's secure generator.
+  function randInt(n) {
+    try {
+      var lim = Math.floor(0x100000000 / n) * n;
+      var a = new Uint32Array(1);
+      do { crypto.getRandomValues(a); } while (a[0] >= lim);
+      return a[0] % n;
+    } catch (err) { return Math.floor(Math.random() * n); }
+  }
+  function randFloat() {
+    try { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; }
+    catch (err) { return Math.random(); }
+  }
+
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function draw() {
+    var dpr = window.devicePixelRatio || 1;
+    var size = canvas.clientWidth;
+    if (!size) return;
+    var px = Math.round(size * dpr);
+    if (canvas.width !== px) { canvas.width = px; canvas.height = px; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    var c = size / 2, r = c - 8;
+    var n = entries.length, seg = TAU / n;
+    var gap = css('--bg') || '#fff';
+    var ink = css('--ink') || '#14232B';
+    var fs = (n <= 2 ? 24 : n <= 4 ? 20 : 17) * size / 420;
+
+    for (var i = 0; i < n; i++) {
+      var a0 = rot + i * seg, a1 = a0 + seg;
+      ctx.beginPath(); ctx.moveTo(c, c); ctx.arc(c, c, r, a0, a1); ctx.closePath();
+      ctx.fillStyle = COLORS[i % COLORS.length]; ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = gap; ctx.stroke();
+
+      ctx.save();
+      ctx.translate(c, c); ctx.rotate(a0 + seg / 2);
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = ink;
+      ctx.font = '700 ' + fs + 'px Manrope, system-ui, sans-serif';
+      var label = entries[i].name.trim() || 'Без имени';
+      var maxW = r * 0.58;
+      while (ctx.measureText(label).width > maxW && label.length > 1) label = label.slice(0, -1);
+      if (label !== (entries[i].name.trim() || 'Без имени')) label = label.slice(0, -1) + '…';
+      ctx.fillText(label, r - 22 * size / 420, 0);
+      ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(c, c, r, 0, TAU); ctx.lineWidth = 4; ctx.strokeStyle = gap; ctx.stroke();
+  }
+
+  function fmt(x) { return (Math.round(x * 10) / 10).toString().replace('.', ','); }
+
+  function updateInfo() {
+    chanceEl.textContent = 'Шанс у каждого: ' + fmt(100 / entries.length) + '%';
+    addBtn.disabled = newName.disabled = entries.length >= MAX || spinning;
+    newName.placeholder = entries.length >= MAX ? 'Максимум ' + MAX + ' имён' : 'Новое имя';
+  }
+
+  function renderList() {
+    rowsEl.textContent = '';
+    entries.forEach(function (e, i) {
+      var row = document.createElement('div'); row.className = 'row';
+      var dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = COLORS[i % COLORS.length];
+      var input = document.createElement('input');
+      input.type = 'text'; input.id = 'name-' + e.id; input.value = e.name; input.maxLength = 24;
+      input.setAttribute('aria-label', 'Имя ' + (i + 1));
+      input.addEventListener('input', function () { e.name = input.value; save(); draw(); });
+      var wins = document.createElement('span'); wins.className = 'wins';
+      wins.textContent = e.wins ? '×' + e.wins : ''; wins.title = 'Победы';
+      var del = document.createElement('button'); del.type = 'button'; del.className = 'icon-btn';
+      del.textContent = '✕'; del.setAttribute('aria-label', 'Убрать ' + (e.name || 'участника'));
+      del.disabled = entries.length <= 2 || spinning;
+      del.addEventListener('click', function () {
+        if (spinning || entries.length <= 2) return;
+        entries.splice(i, 1); save(); renderList(); draw(); updateInfo();
+      });
+      row.append(dot, input, wins, del);
+      rowsEl.appendChild(row);
+    });
+    updateInfo();
+  }
+
+  function setBusy(b) {
+    spinning = b;
+    spinBtn.disabled = b;
+    rowsEl.querySelectorAll('input, button').forEach(function (el) { el.disabled = b || (el.classList.contains('icon-btn') && entries.length <= 2); });
+    updateInfo();
+  }
+
+  function spin() {
+    if (spinning || entries.length < 2) return;
+    var n = entries.length, seg = TAU / n;
+    var w = randInt(n);                       // the winner is decided here, fairly
+    var u = 0.12 + 0.76 * randFloat();        // stop away from the segment edges
+    var a = (w + u) * seg;
+    var targetMod = mod(-Math.PI / 2 - a, TAU); // pointer is at the top
+    var startRot = rot;
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var turns = reduce ? 1 : 5 + randInt(3);
+    var delta = mod(targetMod - mod(startRot, TAU), TAU) + TAU * turns;
+    var dur = reduce ? 700 : 4800;
+    var t0 = performance.now();
+    winnerEl.textContent = 'Крутится…';
+    setBusy(true);
+
+    function step(t) {
+      var p = Math.min(1, (t - t0) / dur);
+      rot = startRot + delta * (1 - Math.pow(1 - p, 4));
+      draw();
+      if (p < 1) { requestAnimationFrame(step); return; }
+      entries[w].wins += 1; save();
+      winnerEl.textContent = entries[w].name.trim() || 'Без имени';
+      try { if (navigator.vibrate) navigator.vibrate(60); } catch (err) {}
+      renderList(); setBusy(false);
+    }
+    requestAnimationFrame(step);
+  }
+
+  function addName() {
+    var v = newName.value.trim();
+    if (!v) { newName.focus(); return; }
+    if (entries.length >= MAX || spinning) return;
+    entries.push(mk(v)); newName.value = '';
+    save(); renderList(); draw(); newName.focus();
+  }
+
+  spinBtn.addEventListener('click', spin);
+  addBtn.addEventListener('click', addName);
+  newName.addEventListener('keydown', function (e) { if (e.key === 'Enter') addName(); });
+  resetBtn.addEventListener('click', function () {
+    entries.forEach(function (e) { e.wins = 0; }); save(); renderList();
+    winnerEl.textContent = 'Счёт сброшен';
+  });
+
+  new ResizeObserver(draw).observe(canvas);
+  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+  new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+
+  renderList();
+  draw();
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>
